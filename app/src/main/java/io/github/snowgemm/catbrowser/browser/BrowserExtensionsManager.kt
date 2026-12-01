@@ -822,18 +822,98 @@ class BrowserExtensionsManager(
         }
 
     fun install(entry: ExtensionCatalogEntry) {
-        val downloadUrl = entry.downloadUrl
-        if (downloadUrl == null || !ExtensionSourcePolicy.isTrustedAmoDownloadUrl(downloadUrl)) {
-            statusMessage = "Tiện ích này chưa có gói XPI Mozilla đã xác minh để cài đặt."
-            return
-        }
         if (isWorking) return
 
+        val searchDownloadUrl = entry.downloadUrl
+        if (
+            searchDownloadUrl != null &&
+            !ExtensionSourcePolicy.isTrustedAmoDownloadUrl(searchDownloadUrl)
+        ) {
+            statusMessage = "Mozilla trả về địa chỉ gói cài đặt không đáng tin cậy."
+            return
+        }
+
         isWorking = true
+        if (searchDownloadUrl != null) {
+            installAmoPackage(entry, searchDownloadUrl)
+            return
+        }
+
+        statusMessage = "Đang kiểm tra gói cài đặt trên Mozilla…"
+        networkExecutor.execute {
+            val result = runCatching { lookupAmoInstallUrl(entry) }
+            mainHandler.post {
+                val downloadUrl = result.getOrNull()
+                if (downloadUrl == null) {
+                    isWorking = false
+                    val error = result.exceptionOrNull()
+                    statusMessage = if (error == null) {
+                        "Mozilla chưa cung cấp gói XPI công khai và có chữ ký hợp lệ cho tiện ích này."
+                    } else {
+                        "Không thể lấy gói từ Mozilla: ${error.message?.take(180) ?: "Lỗi kết nối"}"
+                    }
+                    return@post
+                }
+                installAmoPackage(entry, downloadUrl)
+            }
+        }
+    }
+
+    private fun lookupAmoInstallUrl(entry: ExtensionCatalogEntry): String? {
+        require(entry.slug.isNotBlank() && entry.slug.length <= 200) {
+            "Mã tiện ích từ Mozilla không hợp lệ."
+        }
+        val detailUri = Uri.parse(AMO_ADDON_DETAIL_URL).buildUpon()
+            .appendPath(entry.slug)
+            .appendPath("")
+            .appendQueryParameter("app", "android")
+            .appendQueryParameter("lang", "vi")
+            .build()
+        val connection = URL(detailUri.toString()).openConnection() as HttpURLConnection
+        try {
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 15_000
+            connection.requestMethod = "GET"
+            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("User-Agent", "CatBrowser-Android")
+
+            val responseCode = connection.responseCode
+            if (!ExtensionSourcePolicy.isTrustedAmoListingUrl(connection.url.toString())) {
+                throw IllegalStateException(
+                    "Yêu cầu chi tiết tiện ích đã chuyển khỏi máy chủ Mozilla.",
+                )
+            }
+            val responseStream = if (responseCode in 200..299) {
+                connection.inputStream
+            } else {
+                connection.errorStream
+            }
+            val payload = responseStream?.use(::readAmoResponse).orEmpty()
+            if (responseCode !in 200..299) {
+                val detail = runCatching { JSONObject(payload).optString("detail") }
+                    .getOrNull()
+                    .orEmpty()
+                throw IllegalStateException(
+                    detail.takeIf(String::isNotBlank)?.take(180)
+                        ?: "Mozilla Add-ons trả về HTTP $responseCode.",
+                )
+            }
+            return ExtensionCatalogParser.resolveInstallableDownloadUrlFromDetail(payload)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun installAmoPackage(entry: ExtensionCatalogEntry, downloadUrl: String) {
+        if (!ExtensionSourcePolicy.isTrustedAmoDownloadUrl(downloadUrl)) {
+            isWorking = false
+            statusMessage = "Mozilla trả về địa chỉ gói cài đặt không đáng tin cậy."
+            return
+        }
         statusMessage = "Đang xác minh và cài ${entry.name}…"
         controller.install(
             downloadUrl,
-            WebExtensionController.INSTALLATION_METHOD_MANAGER
+            WebExtensionController.INSTALLATION_METHOD_MANAGER,
         ).accept(
             { extension ->
                 isWorking = false
@@ -842,8 +922,11 @@ class BrowserExtensionsManager(
             },
             { error ->
                 isWorking = false
-                statusMessage = "Cài đặt thất bại: ${error?.message ?: "Extension không hợp lệ hoặc không được hỗ trợ"}"
-            }
+                statusMessage =
+                    "Cài đặt thất bại: " +
+                    (error?.message ?: "Extension không hợp lệ hoặc không được hỗ trợ")
+                refreshInstalled()
+            },
         )
     }
 
@@ -983,6 +1066,7 @@ class BrowserExtensionsManager(
 
     private companion object {
         const val AMO_SEARCH_URL = "https://addons.mozilla.org/api/v5/addons/search/"
+        const val AMO_ADDON_DETAIL_URL = "https://addons.mozilla.org/api/v5/addons/addon"
         const val MAX_XPI_SIZE = 50L * 1024L * 1024L
         const val KEY_NEXT_DOWNLOAD_ID = "next_download_id"
     }

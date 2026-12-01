@@ -7,9 +7,10 @@ Cat uses GeckoView's `WebExtensionController` and the Mozilla Add-ons (AMO) v5 s
 Implemented in the Android app:
 
 - Discover public extensions through the official [Mozilla Add-ons for Android catalog](https://addons.mozilla.org/android/) using the AMO v5 search API (`/api/v5/addons/search/`).
-- Open the official AMO listing for each catalog result; entries without an approved, trusted XPI download remain discoverable but cannot be installed from the in-app button.
+- Open the official AMO listing for each catalog result; install directly inside Cat Browser through GeckoView without asking the user to download an XPI manually.
 - Keep the AMO Android compatibility filter distinct from GeckoView compatibility: AMO availability is not a Cat certification.
-- Parse catalog responses defensively and preserve entries when no installable file exists. Only explicitly `public` AMO files with a trusted Mozilla download URL are eligible; explicitly unsigned files are rejected, and explicitly Mozilla-signed candidates are preferred when multiple files are returned. GeckoView remains the final XPI manifest/signature validator.
+- Parse catalog responses defensively and preserve entries when search results omit install-file metadata. When that happens, fetch the add-on detail from the official AMO v5 endpoint before declaring an add-on unavailable.
+- Only explicitly `public` files marked `is_mozilla_signed_extension=true` and hosted on the trusted Mozilla Add-ons HTTPS origin are eligible; missing or false signature metadata is not treated as signed. GeckoView remains the final XPI manifest/signature validator.
 - List installed extensions from GeckoView.
 - Install AMO packages over HTTPS.
 - Import a local `.xpi` from Android's document picker. Cat stages the selected file in its private cache, limits it to 50 MB, and passes a local `file:` URI to GeckoView.
@@ -54,7 +55,7 @@ The AMO Android filter is only a catalog compatibility signal. It is not proof t
 - `installBuiltIn` is for extensions packaged inside Cat's APK; it is not a general-purpose installer for arbitrary XPI files.
 - Required and newly requested permissions are presented to the user. Optional permissions are not silently granted.
 - Private-browsing access is disabled by default. Enabling it requires a separate confirmation explaining that the extension may access pages inside private tabs.
-- The AMO discovery catalog accepts HTTPS download URLs hosted by `addons.mozilla.org`; listing links are also restricted to the official AMO host. Local file import is a separate user-selected flow.
+- The AMO discovery catalog accepts only explicitly public, explicitly Mozilla-signed HTTPS XPI URLs hosted by `addons.mozilla.org`. If search results omit the XPI metadata, Cat requests the official add-on detail endpoint and applies the same signature and host checks. Listing links are also restricted to the official AMO host. Local file import is a separate user-selected flow.
 - Search requests are latest-query-wins: a newer query disconnects the previous HTTP request, and stale responses cannot replace the current result list.
 
 ## Current compatibility boundary

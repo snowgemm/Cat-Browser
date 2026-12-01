@@ -69,8 +69,12 @@ fun ExtensionsScreen(
         Column(Modifier.weight(1f).padding(horizontal = 18.dp)) {
             Text("Mở rộng khả năng duyệt web", color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 25.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold)
-            Text("Tìm và quản lý Firefox WebExtensions tương thích với GeckoView.",
-                Modifier.padding(top = 5.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            Text(
+                "Tìm tiện ích từ Mozilla và cài thẳng vào Cat Browser. Không cần tải XPI thủ công.",
+                Modifier.padding(top = 5.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 13.sp,
+            )
             Row(
                 Modifier.fillMaxWidth().padding(top = 4.dp),
                 horizontalArrangement = Arrangement.End
@@ -303,13 +307,14 @@ private fun CatalogExtensionCard(
                 }
                 Button(
                     onClick = onInstall,
-                    enabled = !busy && !installed && entry.downloadUrl != null,
+                    enabled = !busy && !installed,
                     shape = RoundedCornerShape(11.dp)
                 ) {
                     Text(
                         when {
                             installed -> "Đã cài"
-                            entry.downloadUrl == null -> "Chưa có XPI"
+                            busy -> "Đang xử lý…"
+                            entry.downloadUrl == null -> "Kiểm tra gói"
                             else -> "Cài đặt"
                         }
                     )

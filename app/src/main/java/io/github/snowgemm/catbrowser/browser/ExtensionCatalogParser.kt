@@ -54,9 +54,24 @@ internal object ExtensionCatalogParser {
     }
 
     /**
-     * Only explicitly approved public AMO files are eligible for installation.
-     * When multiple candidates are present, prefer a file explicitly marked as
-     * Mozilla-signed. GeckoView remains the final signature/manifest validator.
+     * Resolves the installable file from the full AMO add-on detail response.
+     * Search results can omit current-version file metadata, so Cat retries
+     * against the official detail endpoint before declaring an add-on unavailable.
+     */
+    fun resolveInstallableDownloadUrlFromDetail(payload: String): String? {
+        val addon = JSONObject(payload)
+        if (addon.optString("status") != "public" || addon.optString("type") != "extension") {
+            return null
+        }
+        val version = addon.optJSONObject("current_version") ?: return null
+        return findInstallableFile(version)
+            ?.optString("url")
+            ?.takeIf(ExtensionSourcePolicy::isTrustedAmoDownloadUrl)
+    }
+
+    /**
+     * Only explicitly approved public AMO files with an explicit Mozilla signature
+     * are eligible for installation. GeckoView remains the final validator.
      */
     private fun findInstallableFile(version: JSONObject): JSONObject? {
         val candidates =
@@ -74,10 +89,7 @@ internal object ExtensionCatalogParser {
             .filter { candidate ->
                 candidate.optString("status") == "public" &&
                     candidate.optString("url").isNotBlank() &&
-                    !(
-                        candidate.has("is_mozilla_signed_extension") &&
-                            !candidate.optBoolean("is_mozilla_signed_extension")
-                    )
+                    candidate.optBoolean("is_mozilla_signed_extension", false)
             }.sortedByDescending { it.optBoolean("is_mozilla_signed_extension") }
             .firstOrNull {
                 ExtensionSourcePolicy.isTrustedAmoDownloadUrl(it.optString("url"))

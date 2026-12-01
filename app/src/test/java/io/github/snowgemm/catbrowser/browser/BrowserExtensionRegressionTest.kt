@@ -307,4 +307,101 @@ class BrowserExtensionRegressionTest {
         assertEquals(2, entries.size)
         assertTrue(entries.none { it.canInstall })
     }
+
+    @Test
+    fun doesNotOfferFilesWithoutExplicitMozillaSignature() {
+        val payload =
+            """
+            {
+              "results": [
+                {
+                  "id": 10,
+                  "slug": "signature-missing",
+                  "status": "public",
+                  "type": "extension",
+                  "current_version": {
+                    "version": "1.0",
+                    "file": {
+                      "url": "https://addons.mozilla.org/firefox/downloads/file/100/unknown-signature.xpi",
+                      "status": "public"
+                    }
+                  }
+                }
+              ]
+            }
+            """.trimIndent()
+
+        val entry = ExtensionCatalogParser.parse(payload).single()
+
+        assertNull(entry.downloadUrl)
+        assertFalse(entry.canInstall)
+    }
+
+    @Test
+    fun resolvesSignedXpiFromAmoDetailWhenSearchResultOmitsFile() {
+        val downloadUrl =
+            "https://addons.mozilla.org/firefox/downloads/file/101/signed-detail.xpi"
+        val payload =
+            """
+            {
+              "id": 11,
+              "slug": "detail-fallback",
+              "status": "public",
+              "type": "extension",
+              "current_version": {
+                "version": "2.0",
+                "file": {
+                  "url": "$downloadUrl",
+                  "status": "public",
+                  "is_mozilla_signed_extension": true
+                }
+              }
+            }
+            """.trimIndent()
+
+        assertEquals(
+            downloadUrl,
+            ExtensionCatalogParser.resolveInstallableDownloadUrlFromDetail(payload),
+        )
+    }
+
+    @Test
+    fun rejectsUnsignedOrNonPublicAmoDetailPackages() {
+        val unsignedPayload =
+            """
+            {
+              "status": "public",
+              "type": "extension",
+              "current_version": {
+                "file": {
+                  "url": "https://addons.mozilla.org/firefox/downloads/file/102/unsigned.xpi",
+                  "status": "public",
+                  "is_mozilla_signed_extension": false
+                }
+              }
+            }
+            """.trimIndent()
+        val nonPublicPayload =
+            """
+            {
+              "status": "disabled",
+              "type": "extension",
+              "current_version": {
+                "file": {
+                  "url": "https://addons.mozilla.org/firefox/downloads/file/103/disabled.xpi",
+                  "status": "public",
+                  "is_mozilla_signed_extension": true
+                }
+              }
+            }
+            """.trimIndent()
+
+        assertNull(
+            ExtensionCatalogParser.resolveInstallableDownloadUrlFromDetail(unsignedPayload),
+        )
+        assertNull(
+            ExtensionCatalogParser.resolveInstallableDownloadUrlFromDetail(nonPublicPayload),
+        )
+    }
+
 }
