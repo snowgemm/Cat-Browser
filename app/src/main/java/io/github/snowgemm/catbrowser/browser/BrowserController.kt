@@ -177,6 +177,10 @@ class BrowserController(
     var selectedTabId by mutableStateOf("")
         private set
 
+    /** Counts links opened from outside the browser so the UI can bring the page into view. */
+    var externalLinkRequests by mutableStateOf(0)
+        private set
+
     val activeTab: BrowserTab?
         get() = tabs.firstOrNull { it.id == selectedTabId }
 
@@ -931,7 +935,24 @@ class BrowserController(
         }
 
         val destination = BrowserUrlResolver.resolve(value) ?: return
-        navigateToUrl(destination, value)
+        val active = activeTab
+        val opensInNewTab =
+            active != null &&
+                BrowserExternalLinkPolicy.opensInNewTab(
+                    activeTabIsPrivate = active.isPrivate,
+                    activeTabIsBlankStartPage = active.url == START_PAGE_URL && active.session == null,
+                    canCreateTab = canCreateTab,
+                )
+        if (opensInNewTab) {
+            val tab = BrowserTab(initialUrl = destination, initialTitle = destination)
+            tabs.add(tab)
+            selectTab(tab.id)
+        } else {
+            // At the tab limit, a regular tab takes the link rather than a private one.
+            if (active?.isPrivate == true) tabs.lastOrNull { !it.isPrivate }?.let { selectTab(it.id) }
+            navigateToUrl(destination, value)
+        }
+        externalLinkRequests++
     }
 
     private fun navigateToUrl(

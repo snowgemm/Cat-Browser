@@ -194,6 +194,10 @@ fun BrowserScreen(
     var destination by remember { mutableStateOf(BrowserDestination.BROWSER) }
     var settingsReturnDestination by remember { mutableStateOf(BrowserDestination.BROWSER) }
 
+    LaunchedEffect(controller.externalLinkRequests) {
+        if (controller.externalLinkRequests > 0) destination = BrowserDestination.BROWSER
+    }
+
     BackHandler(enabled = destination != BrowserDestination.BROWSER) {
         destination =
             if (destination == BrowserDestination.SETTINGS) {

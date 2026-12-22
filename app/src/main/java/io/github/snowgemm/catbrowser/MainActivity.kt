@@ -20,9 +20,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import io.github.snowgemm.catbrowser.browser.BrowserController
+import io.github.snowgemm.catbrowser.browser.BrowserExternalLinkPolicy
 import io.github.snowgemm.catbrowser.ui.BrowserScreen
 import io.github.snowgemm.catbrowser.ui.BrowserStartupScreen
 import io.github.snowgemm.catbrowser.ui.CatBrowserTheme
+
+private const val STATE_UNOPENED_URL = "unopened_external_url"
 
 class MainActivity : ComponentActivity() {
     private var activeController: BrowserController? = null
@@ -49,7 +52,14 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        pendingExternalUrl = intent?.dataString
+        pendingExternalUrl =
+            BrowserExternalLinkPolicy.urlForActivityStart(
+                intentUrl = intent?.dataString,
+                isRecreation = savedInstanceState != null,
+                unopenedUrl = savedInstanceState?.getString(STATE_UNOPENED_URL),
+                launchedFromHistory =
+                    (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0,
+            )
 
         setContent {
             var controller by remember { mutableStateOf<BrowserController?>(null) }
@@ -101,6 +111,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        pendingExternalUrl?.let { outState.putString(STATE_UNOPENED_URL, it) }
     }
 
     override fun onNewIntent(intent: Intent) {
