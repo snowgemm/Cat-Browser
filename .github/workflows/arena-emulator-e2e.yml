@@ -1,0 +1,92 @@
+name: Arena temporary emulator E2E
+
+# Temporary verification workflow for this session's branch; removed before review.
+on:
+  push:
+    branches: [arena/13f35155-cat-browser]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arena-emulator-e2e
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    if: contains(github.event.head_commit.message, '[e2e]')
+    name: Emulator (${{ matrix.label }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: base
+            ref: 6db4bd55c1bdc3417317f84a98f312794a0a78c9
+          - label: head
+            ref: ${{ github.sha }}
+    steps:
+      - name: Check out harness
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: harness
+
+      - name: Check out app under test
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.ref }}
+          path: app-under-test
+
+      - name: Set up JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK components
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platforms;android-37.2" "build-tools;36.0.0" "platform-tools" \
+            "emulator" "system-images;android-34;default;x86_64" > /dev/null
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+
+      - name: Build debug APK
+        working-directory: app-under-test
+        run: ./gradlew --no-daemon :app:assembleDebug
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Boot emulator
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force -n e2e \
+            -k "system-images;android-34;default;x86_64" -d pixel_6
+          nohup emulator -avd e2e -no-window -no-audio -no-boot-anim -no-snapshot -camera-back none \
+            -gpu swiftshader_indirect -memory 4096 > emulator.log 2>&1 &
+          adb wait-for-device
+          timeout 600 sh -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell input keyevent 82
+
+      - name: Run smoke scenarios
+        env:
+          LABEL: ${{ matrix.label }}
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          python3 -m pip install --quiet pillow
+          apk="$(find app-under-test/app/build/outputs/apk/debug -name '*x86_64*.apk' | head -n 1)"
+          adb install -g "$apk"
+          python3 harness/.github/e2e/smoke.py
