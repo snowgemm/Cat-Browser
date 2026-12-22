@@ -49,6 +49,9 @@ class BrowserTab internal constructor(
         internal set
     var pendingReferrerSession: GeckoSession? = null
         internal set
+
+    /** True from handing [session] to GeckoView until it is replaced; GeckoView opens it. */
+    internal var awaitsGeckoViewOpen = false
 }
 
 internal fun shouldPersistBrowserTab(tab: BrowserTab): Boolean = !tab.isPrivate

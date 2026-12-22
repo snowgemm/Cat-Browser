@@ -547,7 +547,7 @@ class BrowserController(
     }
 
     private fun updateSessionActivity(tab: BrowserTab) {
-        val session = tab.session?.takeIf { it.isOpen } ?: return
+        val session = tab.session?.takeIf { hasUsableSession(tab) } ?: return
         val isPictureInPictureSource = session === pictureInPictureSourceSession
         val isVisible =
             GeckoSessionVisibilityPolicy.isVisible(
@@ -949,6 +949,7 @@ class BrowserController(
 
         val session = tab.session
         if (session == null || !session.isOpen) {
+            destroySession(tab)
             ensureSession(tab, loadCurrentUrl = true)
             tab.pendingOriginalInput = originalInput
         } else if (tab.isViewAttached) {
@@ -1102,6 +1103,7 @@ class BrowserController(
 
         tab.error = null
         if (session == null || !session.isOpen) {
+            destroySession(tab)
             ensureSession(tab, loadCurrentUrl = true)
         } else if (tab.isViewAttached) {
             session.reload()
@@ -1927,18 +1929,16 @@ class BrowserController(
         if (tabs.size >= MAX_TABS) return null
         val tab = BrowserTab(initialUrl = START_PAGE_URL, initialTitle = "Tab tiện ích")
         tabs.add(tab)
-        ensureSession(tab, loadCurrentUrl = false)
+        val session = createSessionForGeckoView(tab)
         if (active || selectedTabId.isBlank()) {
             selectTab(tab.id)
         } else {
-            tab.session?.let { session ->
-                session.setActive(false)
-                session.setFocused(false)
-                runtime.webExtensionController.setTabActive(session, false)
-            }
+            session.setActive(false)
+            session.setFocused(false)
+            runtime.webExtensionController.setTabActive(session, false)
         }
         persistTabs()
-        return tab.session
+        return session
     }
 
     private fun activateExtensionTab(session: GeckoSession) {
@@ -1988,7 +1988,7 @@ class BrowserController(
         session: GeckoSession,
     ) {
         val tab = tabs.firstOrNull { it.id == tabId } ?: return
-        if (tab.session !== session || !session.isOpen) return
+        if (tab.session !== session || !hasUsableSession(tab)) return
 
         tab.isViewAttached = true
         val visible =
@@ -2026,13 +2026,39 @@ class BrowserController(
         updateSessionActivity(tab)
     }
 
+    private fun hasUsableSession(tab: BrowserTab): Boolean =
+        BrowserSessionOpenPolicy.isUsable(
+            isOpen = tab.session?.isOpen,
+            awaitsGeckoViewOpen = tab.awaitsGeckoViewOpen,
+        )
+
     private fun ensureSession(
         tab: BrowserTab,
         loadCurrentUrl: Boolean = true,
     ) {
-        val existing = tab.session
-        if (existing != null && existing.isOpen) return
+        if (hasUsableSession(tab)) return
 
+        val session = createSession(tab, loadCurrentUrl)
+        session.open(runtime)
+        extensionsManager.attachSession(session)
+        updateSessionActivity(tab)
+    }
+
+    /**
+     * For window.open, target="_blank" and tabs.create, GeckoView opens the session it is given
+     * and throws if the app already opened it, so this must not call open().
+     */
+    private fun createSessionForGeckoView(tab: BrowserTab): GeckoSession {
+        val session = createSession(tab, loadCurrentUrl = false)
+        tab.awaitsGeckoViewOpen = true
+        extensionsManager.attachSession(session)
+        return session
+    }
+
+    private fun createSession(
+        tab: BrowserTab,
+        loadCurrentUrl: Boolean,
+    ): GeckoSession {
         val sessionSettings =
             GeckoSessionSettings
                 .Builder()
@@ -2045,6 +2071,7 @@ class BrowserController(
                 ).build()
         val session = GeckoSession(sessionSettings)
         tab.session = session
+        tab.awaitsGeckoViewOpen = false
         tab.isViewAttached = false
         tab.loadPendingUntilAttached = loadCurrentUrl
         tab.pendingOriginalInput = if (loadCurrentUrl) tab.url else null
@@ -2094,10 +2121,10 @@ class BrowserController(
                             initialDesktopMode = tab.isDesktopMode,
                         )
                     tabs.add(newTab)
-                    ensureSession(newTab, loadCurrentUrl = false)
+                    val newSession = createSessionForGeckoView(newTab)
                     selectTab(newTab.id)
                     persistTabs()
-                    return newTab.session?.let { GeckoResult.fromValue(it) }
+                    return GeckoResult.fromValue(newSession)
                 }
             }
 
@@ -2451,9 +2478,7 @@ class BrowserController(
                 }
             }
 
-        session.open(runtime)
-        extensionsManager.attachSession(session)
-        updateSessionActivity(tab)
+        return session
     }
 
     private fun recoverAfterContentProcessDeath(
@@ -2483,6 +2508,7 @@ class BrowserController(
             .forEach { it.pendingReferrerSession = null }
         extensionsManager.detachSession(failedSession)
         tab.session = null
+        tab.awaitsGeckoViewOpen = false
         tab.isViewAttached = false
         tab.loadPendingUntilAttached = false
         tab.pendingOriginalInput = tab.url
@@ -2551,6 +2577,7 @@ class BrowserController(
         session.pictureInPictureDelegate = null
         if (session.isOpen) session.close()
         tab.session = null
+        tab.awaitsGeckoViewOpen = false
         tab.isViewAttached = false
         tab.loadPendingUntilAttached = false
         tab.pendingOriginalInput = null
