@@ -62,6 +62,7 @@ class BrowserUpdateManager(
     private val pendingUpdates = mutableMapOf<UpdateChannel, PendingUpdate>()
     private val checkGenerations = UpdateGenerationTracker()
     private val preferences = appContext.getSharedPreferences("cat_update_preferences", Context.MODE_PRIVATE)
+    private var startupCheckRequested = false
 
     init {
         // A process death during download can leave a partial cache file behind.
@@ -94,7 +95,10 @@ class BrowserUpdateManager(
         setState(channel, transform(state(channel)))
     }
 
+    /** Checks once per process; returning to the browser screen must not check again. */
     fun checkForStartupUpdates() {
+        if (startupCheckRequested) return
+        startupCheckRequested = true
         checkForUpdates(UpdateChannel.STABLE)
         if (betaEnabled) checkForUpdates(UpdateChannel.BETA)
     }
@@ -236,6 +240,11 @@ class BrowserUpdateManager(
                         expectedSha256 = digest.removePrefix("sha256:").lowercase(),
                     )
                 val notes = limitReleaseNotesForDisplay(release.optString("body"))
+                val downloaded =
+                    UpdateApkVerifier.matches(
+                        File(appContext.cacheDir, fileName(channel)),
+                        pendingUpdate.expectedSha256,
+                    )
                 postIfCurrent(channel, generation) {
                     pendingUpdates[channel] = pendingUpdate
                     setState(
@@ -244,20 +253,27 @@ class BrowserUpdateManager(
                             updateAvailable = true,
                             version = tag,
                             releaseNotes = notes,
-                            message = "Có " + channel.label + " mới: " + tag,
+                            downloaded = downloaded,
+                            progress = if (downloaded) 100 else 0,
+                            message =
+                                if (downloaded) {
+                                    "Đã tải và xác minh APK " + tag + ". Sẵn sàng cài đặt."
+                                } else {
+                                    "Có " + channel.label + " mới: " + tag
+                                },
                         ),
                     )
                 }
             } catch (error: Exception) {
+                // A failed check says nothing new, so keep a known or downloaded update.
                 postIfCurrent(channel, generation) {
-                    pendingUpdates.remove(channel)
-                    setState(
-                        channel,
-                        UpdateUiState(
-                            message = error.message ?: "Không thể kiểm tra " + channel.label + ".",
+                    updateState(channel) {
+                        it.copy(
+                            isChecking = false,
                             error = true,
-                        ),
-                    )
+                            message = error.message ?: "Không thể kiểm tra " + channel.label + ".",
+                        )
+                    }
                 }
             }
         }
