@@ -154,6 +154,7 @@ class BrowserController(
         Executors.newSingleThreadExecutor { task ->
             Thread(task, "CatBrowserPdfWriter").apply { isDaemon = true }
         }
+    internal val siteInfo = BrowserSiteInfoController(storageController, storageHandler, dataHandler)
     private var privacyStatsRequestVersion = 0
     private var privacyStatsRequestInFlight = false
     private var privacyStatsRefreshQueued = false
@@ -1512,6 +1513,21 @@ class BrowserController(
         if (granted) callback?.grant() else callback?.reject()
     }
 
+    fun openSiteInfo() {
+        activeTab?.let(siteInfo::open)
+    }
+
+    /** Removes this site's cookies and storage but keeps its permissions. */
+    fun clearSiteData() {
+        val tab = activeTab ?: return
+        siteInfo.clearSiteData(tab, SITE_STORAGE_FLAGS or StorageController.ClearFlags.ALL_CACHES)
+    }
+
+    fun setSiteTrackingProtection(enabled: Boolean) {
+        val tab = activeTab ?: return
+        siteInfo.setTrackingProtection(tab, enabled)
+    }
+
     fun setDesktopMode(
         tabId: String,
         enabled: Boolean,
@@ -1624,19 +1640,7 @@ class BrowserController(
                             .orEmpty()
                             .map { permission ->
                                 val host = runCatching { Uri.parse(permission.uri).host }.getOrNull()
-                                SitePermissionEntry(
-                                    permission = permission,
-                                    origin = host ?: permission.uri,
-                                    permissionLabel = permissionLabel(permission.permission),
-                                    stateLabel =
-                                        when (permission.value) {
-                                            GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW -> "Được phép"
-                                            GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY -> "Bị chặn"
-                                            else -> "Mặc định"
-                                        },
-                                    isPrivate = permission.privateMode,
-                                    canReset = BrowserSitePermissionPolicy.canReset(permission.permission),
-                                )
+                                BrowserSitePermissionPolicy.entry(permission, host ?: permission.uri)
                             }.sortedWith(compareBy<SitePermissionEntry>({ it.origin }, { it.permissionLabel }))
 
                     dataHandler.post {
@@ -1678,22 +1682,6 @@ class BrowserController(
         }
     }
 
-    private fun permissionLabel(permission: Int): String =
-        when (permission) {
-            GeckoSession.PermissionDelegate.PERMISSION_GEOLOCATION -> "Vị trí"
-            GeckoSession.PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION -> "Thông báo"
-            GeckoSession.PermissionDelegate.PERMISSION_PERSISTENT_STORAGE -> "Lưu trữ lâu dài"
-            GeckoSession.PermissionDelegate.PERMISSION_XR -> "Thực tế ảo / XR"
-            GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_AUDIBLE -> "Tự phát âm thanh"
-            GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE -> "Tự phát video"
-            GeckoSession.PermissionDelegate.PERMISSION_MEDIA_KEY_SYSTEM_ACCESS -> "Phát nội dung DRM"
-            GeckoSession.PermissionDelegate.PERMISSION_TRACKING -> "Cho phép trình theo dõi"
-            GeckoSession.PermissionDelegate.PERMISSION_STORAGE_ACCESS -> "Truy cập cookie bên thứ ba"
-            GeckoSession.PermissionDelegate.PERMISSION_LOCAL_DEVICE_ACCESS -> "Truy cập thiết bị cục bộ"
-            GeckoSession.PermissionDelegate.PERMISSION_LOCAL_NETWORK_ACCESS -> "Truy cập mạng cục bộ"
-            else -> "Quyền website ($permission)"
-        }
-
     fun clearBrowsingData(
         clearHistory: Boolean,
         clearCookiesAndSiteData: Boolean,
@@ -1708,11 +1696,7 @@ class BrowserController(
         }
 
         var flags = 0L
-        if (clearCookiesAndSiteData) {
-            flags = flags or StorageController.ClearFlags.COOKIES
-            flags = flags or StorageController.ClearFlags.DOM_STORAGES
-            flags = flags or StorageController.ClearFlags.AUTH_SESSIONS
-        }
+        if (clearCookiesAndSiteData) flags = flags or SITE_STORAGE_FLAGS
         if (clearCache) flags = flags or StorageController.ClearFlags.ALL_CACHES
         if (clearSitePermissions) flags = flags or StorageController.ClearFlags.PERMISSIONS
 
@@ -2110,6 +2094,7 @@ class BrowserController(
                     if (contextMenuRequest?.tabId == tab.id && tab.url != url) {
                         dismissContextMenu()
                     }
+                    tab.trackingPermission = perms.firstOrNull(BrowserSitePermissionPolicy::isTrackingEntry)
                     tab.url = url
                     persistTabs()
                 }
@@ -2236,7 +2221,7 @@ class BrowserController(
                         SitePermissionPrompt(
                             origin = origin,
                             permission = perm.permission,
-                            permissionLabel = permissionLabel(perm.permission),
+                            permissionLabel = BrowserSitePermissionPolicy.label(perm.permission),
                             isPrivate = perm.privateMode,
                             isIrreversible =
                                 perm.permission ==
@@ -2765,6 +2750,10 @@ class BrowserController(
     private val findInPageRequests = BrowserRequestGeneration()
 
     private companion object {
+        const val SITE_STORAGE_FLAGS =
+            StorageController.ClearFlags.COOKIES or
+                StorageController.ClearFlags.DOM_STORAGES or
+                StorageController.ClearFlags.AUTH_SESSIONS
         const val PREFERENCES_NAME = "cat_browser_local_state"
         const val KEY_THEME_MODE = "theme_mode"
         const val KEY_SEARCH_ENGINE = "search_engine"

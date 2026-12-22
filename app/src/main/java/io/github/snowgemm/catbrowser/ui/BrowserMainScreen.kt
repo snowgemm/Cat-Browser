@@ -21,6 +21,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -35,6 +36,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -64,6 +66,7 @@ import io.github.snowgemm.catbrowser.browser.BrowserBookmarkTransferPolicy
 import io.github.snowgemm.catbrowser.browser.BrowserContextMenuPolicy
 import io.github.snowgemm.catbrowser.browser.BrowserContextResourceType
 import io.github.snowgemm.catbrowser.browser.BrowserController
+import io.github.snowgemm.catbrowser.browser.BrowserSiteInfoPolicy
 import io.github.snowgemm.catbrowser.browser.START_PAGE_URL
 import io.github.snowgemm.catbrowser.update.UpdateChannel
 import kotlinx.coroutines.Dispatchers
@@ -205,6 +208,7 @@ internal fun BrowserMainScreen(
 
     LaunchedEffect(tab.id) {
         controller.dismissContextMenu()
+        controller.siteInfo.close()
     }
     var pendingPdfTabId by remember { mutableStateOf<String?>(null) }
     var pendingBookmarkBackup by remember { mutableStateOf<BrowserBookmarkBackupSnapshot?>(null) }
@@ -224,6 +228,8 @@ internal fun BrowserMainScreen(
     val tabSwipeThreshold = with(LocalDensity.current) { 44.dp.toPx() }
 
     LaunchedEffect(tab.id, tab.url) {
+        val infoHost = controller.siteInfo.state?.host
+        if (infoHost != null && infoHost != BrowserSiteInfoPolicy.webHost(tab.url)) controller.siteInfo.close()
         if (!addressFocused) {
             address = TextFieldValue(tab.url.takeUnless { it == START_PAGE_URL }.orEmpty())
         }
@@ -714,32 +720,43 @@ internal fun BrowserMainScreen(
                             Row(
                                 Modifier
                                     .height(if (addressFocused) 48.dp else 46.dp)
-                                    .padding(start = 12.dp, end = 5.dp),
+                                    .padding(start = 5.dp, end = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                BrowserGlyph(
-                                    when {
-                                        addressFocused -> BrowserGlyphType.SEARCH
-                                        isVerifiedSecure -> BrowserGlyphType.LOCK
-                                        else -> BrowserGlyphType.GLOBE
-                                    },
-                                    modifier =
-                                        Modifier.size(18.dp).semantics {
-                                            contentDescription =
-                                                when {
-                                                    addressFocused -> "Tìm kiếm"
-                                                    isVerifiedSecure -> "Kết nối HTTPS an toàn"
-                                                    else -> "Kết nối chưa được xác minh"
-                                                }
+                                Box(
+                                    Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .clickable(
+                                            enabled = !addressFocused && currentPageUrl != null,
+                                            onClickLabel = "Thông tin trang",
+                                        ) { controller.openSiteInfo() },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    BrowserGlyph(
+                                        when {
+                                            addressFocused -> BrowserGlyphType.SEARCH
+                                            isVerifiedSecure -> BrowserGlyphType.LOCK
+                                            else -> BrowserGlyphType.GLOBE
                                         },
-                                    tint =
-                                        if (isVerifiedSecure) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                )
-                                Spacer(Modifier.width(9.dp))
+                                        modifier =
+                                            Modifier.size(18.dp).semantics {
+                                                contentDescription =
+                                                    when {
+                                                        addressFocused -> "Tìm kiếm"
+                                                        isVerifiedSecure -> "Kết nối HTTPS an toàn"
+                                                        else -> "Kết nối chưa được xác minh"
+                                                    }
+                                            },
+                                        tint =
+                                            if (isVerifiedSecure) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                    )
+                                }
+                                Spacer(Modifier.width(2.dp))
                                 BasicTextField(
                                     value = address,
                                     onValueChange = { address = it },
@@ -877,6 +894,10 @@ internal fun BrowserMainScreen(
             }
         }
     }
+
+    controller.siteInfo.state
+        ?.takeIf { it.tabId == tab.id }
+        ?.let { info -> SiteInfoSheet(controller, tab, info) }
 
     contextMenuRequest?.let { request ->
         val copyContextUrl: (String) -> Unit = { url ->
@@ -1182,6 +1203,15 @@ internal fun BrowserMainScreen(
                 BrowserMenuListAction(BrowserGlyphType.SEARCH, "Tìm trong trang") {
                     showMenu = false
                     showFind = true
+                }
+                BrowserMenuListAction(
+                    BrowserGlyphType.LOCK,
+                    "Quyền riêng tư của trang",
+                    subtitle = "Chống theo dõi, quyền và dữ liệu trang",
+                    enabled = currentPageUrl != null,
+                ) {
+                    showMenu = false
+                    controller.openSiteInfo()
                 }
                 BrowserMenuListAction(BrowserGlyphType.EXTENSIONS, "Tiện ích mở rộng") {
                     showMenu = false
