@@ -1,5 +1,6 @@
 package io.github.snowgemm.catbrowser.browser
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -30,6 +31,18 @@ class BrowserSitePermissionPolicyTest {
             BrowserSitePermissionPolicy.canReset(
                 GeckoSession.PermissionDelegate.PERMISSION_PERSISTENT_STORAGE,
             ),
+        )
+    }
+
+    @Test
+    fun resettingATrackingExceptionTurnsProtectionBackOn() {
+        assertEquals(
+            GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY,
+            BrowserSitePermissionPolicy.resetValue(GeckoSession.PermissionDelegate.PERMISSION_TRACKING),
+        )
+        assertEquals(
+            GeckoSession.PermissionDelegate.ContentPermission.VALUE_PROMPT,
+            BrowserSitePermissionPolicy.resetValue(GeckoSession.PermissionDelegate.PERMISSION_GEOLOCATION),
         )
     }
 }

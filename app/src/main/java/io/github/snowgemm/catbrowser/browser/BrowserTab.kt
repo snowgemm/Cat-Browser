@@ -10,7 +10,7 @@ import java.util.UUID
 class BrowserTab internal constructor(
     val id: String = UUID.randomUUID().toString(),
     initialUrl: String = START_PAGE_URL,
-    initialTitle: String = "New tab",
+    initialTitle: String = "Tab mới",
     val isPrivate: Boolean = false,
     initialDesktopMode: Boolean = false,
     initialGroupId: String? = null,
@@ -52,6 +52,9 @@ class BrowserTab internal constructor(
 
     /** True from handing [session] to GeckoView until it is replaced; GeckoView opens it. */
     internal var awaitsGeckoViewOpen = false
+
+    /** True while the page is GeckoView's error page, which must not be recorded in history. */
+    internal var showsLoadError = false
 }
 
 internal fun shouldPersistBrowserTab(tab: BrowserTab): Boolean = !tab.isPrivate

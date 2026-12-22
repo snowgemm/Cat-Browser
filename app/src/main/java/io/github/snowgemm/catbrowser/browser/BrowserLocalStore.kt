@@ -43,7 +43,7 @@ internal class BrowserLocalStore(
                         BrowserTab(
                             id = item.optString("id").ifBlank { UUID.randomUUID().toString() },
                             initialUrl = url,
-                            initialTitle = item.optString("title").ifBlank { "Restored tab" },
+                            initialTitle = item.optString("title").ifBlank { "Tab đã khôi phục" },
                             initialDesktopMode = item.optBoolean("desktopMode", false),
                             initialGroupId = groupId,
                         ),

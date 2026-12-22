@@ -22,6 +22,7 @@ import org.mozilla.geckoview.GeckoSessionSettings
 import org.mozilla.geckoview.MediaSession
 import org.mozilla.geckoview.PictureInPictureController
 import org.mozilla.geckoview.StorageController
+import org.mozilla.geckoview.WebRequestError
 import org.mozilla.geckoview.WebResponse
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -1662,7 +1663,7 @@ class BrowserController(
             runCatching {
                 storageController.setPermission(
                     entry.permission,
-                    GeckoSession.PermissionDelegate.ContentPermission.VALUE_PROMPT,
+                    BrowserSitePermissionPolicy.resetValue(entry.permission.permission),
                 )
             }.onSuccess {
                 dataHandler.post {
@@ -2137,7 +2138,7 @@ class BrowserController(
                     val newTab =
                         BrowserTab(
                             initialUrl = safeUrl,
-                            initialTitle = "New tab",
+                            initialTitle = "Tab mới",
                             isPrivate = tab.isPrivate,
                             initialDesktopMode = tab.isDesktopMode,
                         )
@@ -2146,6 +2147,18 @@ class BrowserController(
                     selectTab(newTab.id)
                     persistTabs()
                     return GeckoResult.fromValue(newSession)
+                }
+
+                override fun onLoadError(
+                    session: GeckoSession,
+                    uri: String?,
+                    error: WebRequestError,
+                ): GeckoResult<String>? {
+                    if (tab.session !== session) return null
+                    tab.showsLoadError = true
+                    return GeckoResult.fromValue(
+                        BrowserLoadErrorPolicy.errorPageUri(error.category, error.code, uri),
+                    )
                 }
             }
 
@@ -2448,6 +2461,8 @@ class BrowserController(
                         findInPageRequests.invalidate()
                         findInPageResult = null
                     }
+                    // The error page itself is a data: URL and must not clear this.
+                    if (!url.startsWith("data:")) tab.showsLoadError = false
                     tab.previewBitmap = null
                     tab.pageSecurity = null
                     tab.isLoading = true
@@ -2489,12 +2504,12 @@ class BrowserController(
                     if (tab.session !== session) return
                     tab.isLoading = false
                     tab.progress = if (success) 100 else 0
-                    if (success) {
+                    // Failures show an error page from onLoadError; Stop and downloads also
+                    // end unsuccessfully and need no message.
+                    if (success && !tab.showsLoadError) {
                         tab.error = null
                         recordVisit(tab)
                         if (!tab.isPrivate) refreshPrivacyStats()
-                    } else {
-                        tab.error = "This page could not be loaded. Check the connection and retry."
                     }
                 }
             }
@@ -2535,6 +2550,9 @@ class BrowserController(
         tab.pendingOriginalInput = tab.url
         tab.isFullScreen = false
         tab.pageSecurity = null
+        tab.canGoBack = false
+        tab.canGoForward = false
+        tab.showsLoadError = false
         tab.isLoading = false
         tab.progress = 0
         tab.error = message
@@ -2602,6 +2620,9 @@ class BrowserController(
         tab.isViewAttached = false
         tab.loadPendingUntilAttached = false
         tab.pendingOriginalInput = null
+        tab.canGoBack = false
+        tab.canGoForward = false
+        tab.showsLoadError = false
     }
 
     private fun createHistoryDelegate(
