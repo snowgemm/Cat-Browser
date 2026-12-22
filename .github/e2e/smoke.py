@@ -8,6 +8,7 @@ import base64
 import http.server
 import io
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -49,6 +50,8 @@ PAGES = {
         "<script>fetch('/report?loaded=first')</script>"
     ),
     "/second.html": page("<h1>Second page</h1><script>fetch('/report?loaded=second')</script>"),
+    "/external.html": page("<h1>External link</h1><script>fetch('/report?loaded=external')</script>"),
+    "/retry.html": page("<h1>Reached after retry</h1><script>fetch('/report?loaded=retry')</script>"),
 }
 
 
@@ -125,6 +128,44 @@ def screenshot(name):
         print("screenshot failed", error)
 
 
+def ui_dump():
+    for _ in range(4):
+        adb("shell", "uiautomator", "dump", "/sdcard/ui.xml", check=False)
+        xml = adb("shell", "cat", "/sdcard/ui.xml", check=False)
+        if "<hierarchy" in xml:
+            return xml
+        time.sleep(2)
+    return ""
+
+
+def node_center(xml, label):
+    for node in re.findall(r"<node [^>]*>", xml):
+        if not re.search(r'(?:text|content-desc)="[^"]*' + re.escape(label), node):
+            continue
+        bounds = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node)
+        if bounds:
+            left, top, right, bottom = map(int, bounds.groups())
+            return (left + right) // 2, (top + bottom) // 2
+    return None
+
+
+def labels(xml):
+    values = re.findall(r'(?:text|content-desc)="([^"]+)"', xml)
+    return " | ".join(dict.fromkeys(values))
+
+
+def tap_label(label):
+    center = node_center(ui_dump(), label)
+    if center is None:
+        return False
+    adb("shell", "input", "tap", str(center[0]), str(center[1]))
+    return True
+
+
+def view_url(url):
+    adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", url, "-n", ACTIVITY)
+
+
 def crash_lines():
     log = adb("logcat", "-d", "-v", "brief", check=False, timeout=120)
     lines = log.splitlines()
@@ -140,7 +181,7 @@ def fresh_launch(path, loaded_marker):
     adb("shell", "pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS", check=False)
     REQUESTS.clear()
     adb("logcat", "-c")
-    adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", f"{BASE}{path}", "-n", ACTIVITY)
+    view_url(f"{BASE}{path}")
     if not wait_for(lambda: requested(loaded_marker), 120):
         screenshot(f"not-loaded{path.replace('/', '-')}")
         raise RuntimeError(f"page {path} never loaded; crash={crash_lines()[:1500]}")
@@ -182,10 +223,55 @@ def rotation_scenario():
     return ok, f"launch page requests before/after rotation={first_before}/{first_after}\nrequests={REQUESTS}"
 
 
+def external_link_scenario():
+    """A link from another app opens in a new tab instead of replacing the current page."""
+    fresh_launch("/first.html", "loaded=first")
+    tap_center()
+    if not wait_for(lambda: requested("loaded=second"), 30):
+        return False, f"could not navigate to second page: {REQUESTS}"
+    time.sleep(3)
+    view_url(f"{BASE}/external.html")
+    loaded = wait_for(lambda: requested("loaded=external"), 30)
+    time.sleep(3)
+    xml = ui_dump()
+    two_tabs = "Các tab, 2 tab" in xml
+    screenshot("external")
+    ok = loaded and two_tabs and not crash_lines()
+    return ok, f"loaded={loaded} two_tabs={two_tabs}\nui={labels(xml)[:1500]}"
+
+
+def load_error_scenario():
+    """A failed load explains itself and retrying reaches the failed address."""
+    adb("shell", "am", "force-stop", PKG)
+    adb("shell", "pm", "clear", PKG)
+    adb("shell", "pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS", check=False)
+    REQUESTS.clear()
+    adb("logcat", "-c")
+    view_url("http://10.0.2.2:8001/retry.html")
+    time.sleep(20)
+    xml = ui_dump()
+    screenshot("load-error")
+    details = f"ui_after_failure={labels(xml)[:1200]}"
+    server = http.server.ThreadingHTTPServer(("0.0.0.0", 8001), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        tapped = tap_label("Thử lại")
+        reached = wait_for(lambda: requested("loaded=retry"), 30)
+        time.sleep(3)
+        screenshot("after-retry")
+    finally:
+        server.shutdown()
+        server.server_close()
+    ok = tapped and reached and not crash_lines()
+    return ok, f"retry_button={tapped} reached={reached}\n{details}"
+
+
 SCENARIOS = {
     "target_blank": lambda: new_window_scenario("/blank-link.html", "loaded=blank_link", "opened=target_blank"),
     "window_open": lambda: new_window_scenario("/window-open.html", "loaded=window_open", "opened=window_open"),
     "rotation": rotation_scenario,
+    "external_link": external_link_scenario,
+    "load_error": load_error_scenario,
 }
 
 

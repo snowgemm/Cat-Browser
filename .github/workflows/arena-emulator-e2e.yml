@@ -70,12 +70,25 @@ jobs:
       - name: Boot emulator
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          fail() {
+            report="$(printf '%s\n' "$1"; ls "$ANDROID_AVD_HOME"; tail -n 30 emulator.log; emulator -accel-check 2>&1)"
+            report="${report//'%'/'%25'}"
+            report="${report//$'\n'/'%0A'}"
+            echo "::error title=emulator boot::$report"
+            exit 1
+          }
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force -n e2e \
             -k "system-images;android-34;default;x86_64" -d pixel_6
           nohup emulator -avd e2e -no-window -no-audio -no-boot-anim -no-snapshot -camera-back none \
             -gpu swiftshader_indirect -memory 4096 > emulator.log 2>&1 &
-          adb wait-for-device
-          timeout 600 sh -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
+          emulator_pid=$!
+          sleep 15
+          kill -0 "$emulator_pid" 2>/dev/null || fail "emulator exited"
+          timeout 180 adb wait-for-device || fail "adb never saw the device"
+          timeout 420 sh -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done' \
+            || fail "boot did not complete"
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
@@ -86,6 +99,7 @@ jobs:
           LABEL: ${{ matrix.label }}
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
           python3 -m pip install --quiet pillow
           apk="$(find app-under-test/app/build/outputs/apk/debug -name '*x86_64*.apk' | head -n 1)"
           adb install -g "$apk"
