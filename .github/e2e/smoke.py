@@ -52,6 +52,12 @@ PAGES = {
     "/second.html": page("<h1>Second page</h1><script>fetch('/report?loaded=second')</script>"),
     "/external.html": page("<h1>External link</h1><script>fetch('/report?loaded=external')</script>"),
     "/retry.html": page("<h1>Reached after retry</h1><script>fetch('/report?loaded=retry')</script>"),
+    "/cookie.html": page(
+        "<h1>Cookie page</h1><script>"
+        "const had = document.cookie.includes('visit=1') && localStorage.getItem('visit') === '1';"
+        "document.cookie = 'visit=1; max-age=3600'; localStorage.setItem('visit', '1');"
+        "fetch('/report?stored=' + had)</script>"
+    ),
 }
 
 
@@ -109,21 +115,39 @@ def tap_center():
     adb("shell", "input", "tap", str(width // 2), str(height // 2))
 
 
+def tap_page(label):
+    """Taps page content through the accessibility tree, falling back to the screen center."""
+    if not tap_label(label):
+        tap_center()
+
+
 def annotate(level, title, message):
     escaped = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
     print(f"::{level} title={title}::{escaped}", flush=True)
 
 
+SCREENSHOT_CHUNK = 3900
+screenshot_budget = 9  # Annotations are capped per step; screenshots use the error level.
+
+
 def screenshot(name):
+    global screenshot_budget
     try:
         from PIL import Image
 
         raw = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True, timeout=60).stdout
-        image = Image.open(io.BytesIO(raw)).convert("RGB")
-        image.thumbnail((300, 660))
+        image = Image.open(io.BytesIO(raw)).convert("L")
+        image.thumbnail((240, 540))
         out = io.BytesIO()
-        image.save(out, "JPEG", quality=45)
-        annotate("notice", f"SCREENSHOT {name}", base64.b64encode(out.getvalue()).decode())
+        image.save(out, "JPEG", quality=35)
+        data = base64.b64encode(out.getvalue()).decode()
+        chunks = [data[i : i + SCREENSHOT_CHUNK] for i in range(0, len(data), SCREENSHOT_CHUNK)]
+        if len(chunks) > screenshot_budget:
+            return
+        screenshot_budget -= len(chunks)
+        label = os.environ.get("LABEL", "")
+        for index, chunk in enumerate(chunks):
+            annotate("error", f"SHOT {label} {name} {index + 1} of {len(chunks)}", chunk)
     except Exception as error:  # Screenshots are diagnostic only.
         print("screenshot failed", error)
 
@@ -139,13 +163,15 @@ def ui_dump():
 
 
 def node_center(xml, label):
-    for node in re.findall(r"<node [^>]*>", xml):
-        if not re.search(r'(?:text|content-desc)="[^"]*' + re.escape(label), node):
-            continue
-        bounds = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node)
-        if bounds:
-            left, top, right, bottom = map(int, bounds.groups())
-            return (left + right) // 2, (top + bottom) // 2
+    nodes = re.findall(r"<node [^>]*>", xml)
+    for pattern in (f'="{re.escape(label)}"', f'="[^"]*{re.escape(label)}'):
+        for node in nodes:
+            if not re.search(r"(?:text|content-desc)" + pattern, node):
+                continue
+            bounds = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node)
+            if bounds:
+                left, top, right, bottom = map(int, bounds.groups())
+                return (left + right) // 2, (top + bottom) // 2
     return None
 
 
@@ -163,7 +189,12 @@ def tap_label(label):
 
 
 def view_url(url):
-    adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", url, "-n", ACTIVITY)
+    adb("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", url, "-n", ACTIVITY)
+
+
+def dismiss_update_prompt():
+    # Debug builds use versionCode 3, so the same released version is offered as an update.
+    tap_label("Để sau")
 
 
 def crash_lines():
@@ -185,19 +216,23 @@ def fresh_launch(path, loaded_marker):
     if not wait_for(lambda: requested(loaded_marker), 120):
         screenshot(f"not-loaded{path.replace('/', '-')}")
         raise RuntimeError(f"page {path} never loaded; crash={crash_lines()[:1500]}")
-    time.sleep(4)
+    time.sleep(6)
+    dismiss_update_prompt()
+    time.sleep(2)
 
 
-def new_window_scenario(path, marker, opened_marker):
+def new_window_scenario(path, marker, opened_marker, label):
     fresh_launch(path, marker)
     before = pid()
-    tap_center()
+    tap_page(label)
     opened = wait_for(lambda: requested(opened_marker), 30)
     time.sleep(4)
     after = pid()
     crash = crash_lines()
     ok = opened and before and before == after and not crash
     details = f"opened={opened} pid_before={before} pid_after={after}\nrequests={REQUESTS}"
+    if not ok:
+        details += f"\nui={labels(ui_dump())[:1200]}"
     if crash:
         details += "\n" + crash
     screenshot(opened_marker.split("=")[-1].split("&")[0])
@@ -207,9 +242,10 @@ def new_window_scenario(path, marker, opened_marker):
 def rotation_scenario():
     """Rotating must not reload the launch link over the page the user navigated to."""
     fresh_launch("/first.html", "loaded=first")
-    tap_center()
+    tap_page("GO TO SECOND")
     if not wait_for(lambda: requested("loaded=second"), 30):
-        return False, f"could not navigate to second page: {REQUESTS}"
+        screenshot("no-navigation")
+        return False, f"could not navigate to second page: {REQUESTS}\nui={labels(ui_dump())[:1200]}"
     time.sleep(3)
     first_before = count("/first.html")
     adb("shell", "settings", "put", "system", "accelerometer_rotation", "0")
@@ -226,9 +262,10 @@ def rotation_scenario():
 def external_link_scenario():
     """A link from another app opens in a new tab instead of replacing the current page."""
     fresh_launch("/first.html", "loaded=first")
-    tap_center()
+    tap_page("GO TO SECOND")
     if not wait_for(lambda: requested("loaded=second"), 30):
-        return False, f"could not navigate to second page: {REQUESTS}"
+        screenshot("no-navigation")
+        return False, f"could not navigate to second page: {REQUESTS}\nui={labels(ui_dump())[:1200]}"
     time.sleep(3)
     view_url(f"{BASE}/external.html")
     loaded = wait_for(lambda: requested("loaded=external"), 30)
@@ -249,6 +286,8 @@ def load_error_scenario():
     adb("logcat", "-c")
     view_url("http://10.0.2.2:8001/retry.html")
     time.sleep(20)
+    dismiss_update_prompt()
+    time.sleep(3)
     xml = ui_dump()
     screenshot("load-error")
     details = f"ui_after_failure={labels(xml)[:1200]}"
@@ -266,12 +305,51 @@ def load_error_scenario():
     return ok, f"retry_button={tapped} reached={reached}\n{details}"
 
 
+def site_info_scenario():
+    """The page privacy sheet toggles tracking protection per site and clears its data."""
+    fresh_launch("/cookie.html", "stored=false")
+    if not tap_label("Kết nối chưa được xác minh"):
+        return False, f"no connection indicator: {labels(ui_dump())[:1200]}"
+    time.sleep(3)
+    sheet = labels(ui_dump())
+    screenshot("site-info")
+    if "Chống theo dõi trên trang này" not in sheet or "Kết nối không an toàn" not in sheet:
+        return False, f"sheet missing content: {sheet[:1500]}"
+
+    tap_label("Công tắc chống theo dõi")
+    reloaded = wait_for(lambda: requested("stored=true"), 30)
+    time.sleep(3)
+    adb("shell", "input", "keyevent", "4")
+    time.sleep(2)
+    tap_label("Kết nối chưa được xác minh")
+    time.sleep(3)
+    exception_shown = "Đang tắt cho trang này" in labels(ui_dump())
+
+    loads_before = count("/report?stored=false")
+    tap_label("Xóa cookie và dữ liệu trang")
+    time.sleep(2)
+    confirmed = tap_label("Xóa")
+    cleared = wait_for(lambda: count("/report?stored=false") > loads_before, 30)
+    time.sleep(2)
+    screenshot("site-data-cleared")
+    ok = reloaded and exception_shown and confirmed and cleared and not crash_lines()
+    return ok, (
+        f"reloaded={reloaded} exception_shown={exception_shown} confirmed={confirmed} "
+        f"cleared={cleared}\nrequests={REQUESTS}\nui={labels(ui_dump())[:1000]}"
+    )
+
+
 SCENARIOS = {
-    "target_blank": lambda: new_window_scenario("/blank-link.html", "loaded=blank_link", "opened=target_blank"),
-    "window_open": lambda: new_window_scenario("/window-open.html", "loaded=window_open", "opened=window_open"),
+    "target_blank": lambda: new_window_scenario(
+        "/blank-link.html", "loaded=blank_link", "opened=target_blank", "OPEN NEW TAB"
+    ),
+    "window_open": lambda: new_window_scenario(
+        "/window-open.html", "loaded=window_open", "opened=window_open", "OPEN WINDOW"
+    ),
     "rotation": rotation_scenario,
     "external_link": external_link_scenario,
     "load_error": load_error_scenario,
+    "site_info": site_info_scenario,
 }
 
 

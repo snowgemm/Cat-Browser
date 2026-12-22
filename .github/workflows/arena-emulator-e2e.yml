@@ -24,8 +24,10 @@ jobs:
         include:
           - label: base
             ref: 6db4bd55c1bdc3417317f84a98f312794a0a78c9
+            scenarios: target_blank,window_open,rotation,external_link,load_error
           - label: head
             ref: ${{ github.sha }}
+            scenarios: target_blank,window_open,rotation,external_link,load_error,site_info
     steps:
       - name: Check out harness
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -82,7 +84,7 @@ jobs:
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force -n e2e \
             -k "system-images;android-34;default;x86_64" -d pixel_6
           nohup emulator -avd e2e -no-window -no-audio -no-boot-anim -no-snapshot -camera-back none \
-            -gpu swiftshader_indirect -memory 4096 > emulator.log 2>&1 &
+            -gpu swiftshader_indirect -memory 4096 -cores 4 > emulator.log 2>&1 &
           emulator_pid=$!
           sleep 15
           kill -0 "$emulator_pid" 2>/dev/null || fail "emulator exited"
@@ -92,11 +94,13 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
+          adb shell settings put global hide_error_dialogs 1
           adb shell input keyevent 82
 
       - name: Run smoke scenarios
         env:
           LABEL: ${{ matrix.label }}
+          SCENARIOS: ${{ matrix.scenarios }}
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           export ANDROID_AVD_HOME="$HOME/.android/avd"
