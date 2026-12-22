@@ -6,11 +6,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -68,8 +68,11 @@ class MainActivity : ComponentActivity() {
                     pendingExternalUrl?.let(initialized::openExternalUrl)
                     pendingExternalUrl = null
                     activeController = initialized
-                    if (isActivityStarted) initialized.onAppForegrounded()
-                    else initialized.onAppBackgrounded()
+                    if (isActivityStarted) {
+                        initialized.onAppForegrounded()
+                    } else {
+                        initialized.onAppBackgrounded()
+                    }
                     controller = initialized
                     withFrameNanos { }
                     reportFullyDrawn()
@@ -85,12 +88,12 @@ class MainActivity : ComponentActivity() {
                         (fadeIn(tween(240)) + slideInVertically(tween(240)) { it / 24 }) togetherWith
                             fadeOut(tween(140))
                     },
-                    label = "browser-startup-transition"
+                    label = "browser-startup-transition",
                 ) { initialized ->
                     if (initialized == null) {
                         BrowserStartupScreen(
                             errorMessage = startupError,
-                            onRetry = { startupAttempt++ }
+                            onRetry = { startupAttempt++ },
                         )
                     } else {
                         BrowserScreen(controller = initialized, activity = this@MainActivity)
