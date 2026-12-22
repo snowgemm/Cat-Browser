@@ -403,5 +403,4 @@ class BrowserExtensionRegressionTest {
             ExtensionCatalogParser.resolveInstallableDownloadUrlFromDetail(nonPublicPayload),
         )
     }
-
 }
