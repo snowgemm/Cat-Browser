@@ -209,6 +209,7 @@ internal fun BrowserMainScreen(
     LaunchedEffect(tab.id) {
         controller.dismissContextMenu()
         controller.siteInfo.close()
+        controller.reader.close()
     }
     var pendingPdfTabId by remember { mutableStateOf<String?>(null) }
     var pendingBookmarkBackup by remember { mutableStateOf<BrowserBookmarkBackupSnapshot?>(null) }
@@ -899,6 +900,10 @@ internal fun BrowserMainScreen(
         ?.takeIf { it.tabId == tab.id }
         ?.let { info -> SiteInfoSheet(controller, tab, info) }
 
+    controller.reader.state
+        ?.takeIf { it.tabId == tab.id }
+        ?.let { state -> ReaderModeView(controller.reader, state) }
+
     contextMenuRequest?.let { request ->
         val copyContextUrl: (String) -> Unit = { url ->
             val clipboard = context.getSystemService(ClipboardManager::class.java)
@@ -1203,6 +1208,15 @@ internal fun BrowserMainScreen(
                 BrowserMenuListAction(BrowserGlyphType.SEARCH, "Tìm trong trang") {
                     showMenu = false
                     showFind = true
+                }
+                BrowserMenuListAction(
+                    BrowserGlyphType.BOOKS,
+                    "Chế độ đọc",
+                    subtitle = "Chỉ hiện nội dung bài viết",
+                    enabled = currentPageUrl != null && tab.session?.isOpen == true && !tab.showsLoadError,
+                ) {
+                    showMenu = false
+                    controller.openReaderMode()
                 }
                 BrowserMenuListAction(
                     BrowserGlyphType.LOCK,

@@ -155,6 +155,7 @@ class BrowserController(
             Thread(task, "CatBrowserPdfWriter").apply { isDaemon = true }
         }
     internal val siteInfo = BrowserSiteInfoController(storageController, storageHandler, dataHandler)
+    internal val reader = BrowserReaderController(preferences)
     private var privacyStatsRequestVersion = 0
     private var privacyStatsRequestInFlight = false
     private var privacyStatsRefreshQueued = false
@@ -1515,6 +1516,10 @@ class BrowserController(
 
     fun openSiteInfo() {
         activeTab?.let(siteInfo::open)
+    }
+
+    fun openReaderMode() {
+        activeTab?.takeIf { !it.showsLoadError }?.let(reader::open)
     }
 
     /** Removes this site's cookies and storage but keeps its permissions. */
