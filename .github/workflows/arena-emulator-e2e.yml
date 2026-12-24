@@ -168,42 +168,53 @@ jobs:
           set -e
           python3 -u - <<'PY'
           import glob
+          import traceback
           import xml.etree.ElementTree as ET
 
           def esc(text):
               return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
 
+          def emit(title, text):
+              print(f"::error title={title}::{esc(text[:1000])}", flush=True)
+
           try:
-              print("::error title=DIAG-EXIT::" + esc(open("gradle-exit.txt").read().strip()))
-          except FileNotFoundError:
-              print("::error title=DIAG-EXIT::missing")
+              lines = open("gradle-diag.log", errors="ignore").read().splitlines()
+          except Exception:
+              lines = []
+              emit("DIAG-NOLOG", traceback.format_exc())
+          emit("DIAG-EXIT", open("gradle-exit.txt", errors="ignore").read().strip() if lines else "no-log")
           try:
               status = open("git-status.txt", errors="ignore").read()
-          except FileNotFoundError:
+          except Exception:
               status = ""
-          print(f"::error title=DIAG-GITSTATUS::{esc(status[:1500] if status.strip() else '(clean)')}")
+          emit("DIAG-GITSTATUS", status[:1200] if status.strip() else "(clean)")
+          emit("DIAG-SUMMARY", f"log lines={len(lines)}")
+          for i, line in enumerate(lines):
+              if "What went wrong" in line:
+                  emit("WENTWRONG", "\n".join(lines[i:i + 14]))
+                  break
+          shown = 0
+          for line in lines:
+              if (
+                  line.startswith("e: ")
+                  or "Lint found" in line
+                  or "Execution failed" in line
+                  or "Caused by:" in line
+                  or "OutOfMemoryError" in line
+                  or line.startswith("* Exception")
+              ) and shown < 12:
+                  emit("GRADLE", line)
+                  shown += 1
+          for line in lines[-18:]:
+              emit("TAIL", line)
           count = 0
           for path in glob.glob("app/build/reports/lint-results-debug.xml"):
               for issue in ET.parse(path).getroot().iter("issue"):
                   loc = issue.find("location")
                   where = f"{loc.get('file')}:{loc.get('line')}" if loc is not None else "?"
-                  msg = (issue.get("message") or "")[:400]
+                  msg = (issue.get("message") or "")[:300]
                   sev = issue.get("severity") or "?"
-                  print(f"::error title=LINT-{issue.get('id')}::{esc(f'[{sev}] ' + where + ' ' + msg)}")
+                  emit(f"LINT-{issue.get('id')}", f"[{sev}] {where} {msg}")
                   count += 1
-          lines = open("gradle-diag.log", errors="ignore").read().splitlines()
-          print(f"::error title=DIAG-SUMMARY::lint issues={count}, log lines={len(lines)}")
-          interesting = [
-              l for l in lines
-              if l.startswith("e: ")
-              or "FAILURE:" in l
-              or "Lint found" in l
-              or "Execution failed" in l
-              or "OutOfMemory" in l
-              or "What went wrong" in l
-          ]
-          for line in interesting[:30]:
-              print(f"::error title=GRADLE::{esc(line[:900])}")
-          for line in lines[-35:]:
-              print(f"::error title=TAIL::{esc(line[:900])}")
+          emit("DIAG-LINTCOUNT", str(count))
           PY
