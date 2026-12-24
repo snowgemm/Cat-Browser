@@ -1127,12 +1127,6 @@ class BrowserController(
         }
 
         tab.error = null
-        if (tab.showsLoadError) {
-            // Reloading the custom error page redraws it instead of retrying the failed
-            // load, so navigate to the failed address again.
-            navigateToUrl(tab.url, tab.url)
-            return
-        }
         if (session == null || !session.isOpen) {
             destroySession(tab)
             ensureSession(tab, loadCurrentUrl = true)
@@ -2157,9 +2151,10 @@ class BrowserController(
                 ): GeckoResult<String>? {
                     if (tab.session !== session) return null
                     tab.showsLoadError = true
-                    return GeckoResult.fromValue(
-                        BrowserLoadErrorPolicy.errorPageUri(error.category, error.code, uri),
-                    )
+                    tab.error = BrowserLoadErrorPolicy.message(error.category, error.code)
+                    // No custom page: the native error bar shows the message, and
+                    // reloading GeckoView's error page retries the failed load.
+                    return null
                 }
             }
 
@@ -2508,12 +2503,18 @@ class BrowserController(
                     if (tab.session !== session) return
                     tab.isLoading = false
                     tab.progress = if (success) 100 else 0
-                    // Failures show an error page from onLoadError; Stop and downloads also
-                    // end unsuccessfully and need no message.
+                    // Load failures already carry a message from onLoadError; Stop and
+                    // downloads also end unsuccessfully and need no message.
                     if (success && !tab.showsLoadError) {
                         tab.error = null
                         recordVisit(tab)
                         if (!tab.isPrivate) refreshPrivacyStats()
+                    } else if (!success && tab.error == null) {
+                        tab.error =
+                            BrowserLoadErrorPolicy.message(
+                                WebRequestError.ERROR_CATEGORY_UNKNOWN,
+                                WebRequestError.ERROR_UNKNOWN,
+                            )
                     }
                 }
             }
