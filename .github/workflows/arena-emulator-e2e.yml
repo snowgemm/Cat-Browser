@@ -27,7 +27,7 @@ jobs:
             scenarios: target_blank,window_open,rotation,external_link,load_error
           - label: head
             ref: ${{ github.sha }}
-            scenarios: target_blank,window_open,rotation,external_link,load_error,site_info
+            scenarios: target_blank,window_open,rotation,external_link,load_error,site_info,reader
     steps:
       - name: Check out harness
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

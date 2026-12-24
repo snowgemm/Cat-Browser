@@ -52,6 +52,18 @@ PAGES = {
     "/second.html": page("<h1>Second page</h1><script>fetch('/report?loaded=second')</script>"),
     "/external.html": page("<h1>External link</h1><script>fetch('/report?loaded=external')</script>"),
     "/retry.html": page("<h1>Reached after retry</h1><script>fetch('/report?loaded=retry')</script>"),
+    "/article.html": page(
+        "<title>Bai viet thu nghiem</title><nav><a href=/a>BOILERPLATE-NAV</a> <a href=/b>Menu</a></nav>"
+        "<article><h1>Bai viet thu nghiem</h1>"
+        + "".join(
+            f"<p>Doan van so {n}: Meo la loai vat nuoi quen thuoc, thich nam suoi nang ben cua so, "
+            "leo len nhung noi cao de quan sat moi thu va ngu rat nhieu trong ngay. Moi chu meo co "
+            "mot tinh cach rieng.</p>"
+            for n in range(1, 7)
+        )
+        + "</article><footer>BOILERPLATE-FOOTER</footer>"
+        "<script>fetch('/report?loaded=article')</script>"
+    ),
     "/cookie.html": page(
         "<h1>Cookie page</h1><script>"
         "const had = document.cookie.includes('visit=1') && localStorage.getItem('visit') === '1';"
@@ -186,6 +198,20 @@ def tap_label(label):
         return False
     adb("shell", "input", "tap", str(center[0]), str(center[1]))
     return True
+
+
+def open_menu_item(label):
+    """Opens the browser menu and scrolls until the item is visible."""
+    if not tap_label("Menu"):
+        return False
+    time.sleep(2)
+    width, height = screen_size()
+    for _ in range(6):
+        if tap_label(label):
+            return True
+        adb("shell", "input", "swipe", str(width // 2), str(height * 3 // 4), str(width // 2), str(height // 4), "400")
+        time.sleep(1.5)
+    return False
 
 
 def view_url(url):
@@ -339,6 +365,25 @@ def site_info_scenario():
     )
 
 
+def reader_scenario():
+    """Reader mode shows the article without navigation and closes back to the page."""
+    fresh_launch("/article.html", "loaded=article")
+    if not open_menu_item("Chế độ đọc"):
+        return False, f"no reader menu item: {labels(ui_dump())[:1200]}"
+    time.sleep(8)
+    xml = ui_dump()
+    screenshot("reader")
+    shown = "Doan van so 3" in xml and "Giãn dòng" in xml
+    boilerplate = "BOILERPLATE" in xml
+    tap_label("Tăng cỡ chữ")
+    time.sleep(1)
+    tap_label("✕ Thoát")
+    time.sleep(2)
+    closed = "Giãn dòng" not in ui_dump()
+    ok = shown and not boilerplate and closed and not crash_lines()
+    return ok, f"shown={shown} boilerplate={boilerplate} closed={closed}\nui={labels(xml)[:1500]}"
+
+
 SCENARIOS = {
     "target_blank": lambda: new_window_scenario(
         "/blank-link.html", "loaded=blank_link", "opened=target_blank", "OPEN NEW TAB"
@@ -350,6 +395,7 @@ SCENARIOS = {
     "external_link": external_link_scenario,
     "load_error": load_error_scenario,
     "site_info": site_info_scenario,
+    "reader": reader_scenario,
 }
 
 
