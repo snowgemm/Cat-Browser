@@ -108,3 +108,63 @@ jobs:
           apk="$(find app-under-test/app/build/outputs/apk/debug -name '*x86_64*.apk' | head -n 1)"
           adb install -g "$apk"
           python3 harness/.github/e2e/smoke.py
+
+  diag:
+    if: contains(github.event.head_commit.message, '[e2e]')
+    name: Lint and compile diagnostics
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+
+      - name: Install Android SDK components
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platforms;android-37.2" \
+            "build-tools;36.0.0" \
+            "platform-tools" > /dev/null
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+
+      - name: Surface lint and compile errors
+        run: |
+          ./gradlew --no-daemon :app:lintDebug :app:compileDebugKotlin > gradle-diag.log 2>&1
+          echo "gradle exit=$?"
+          python3 - <<'PY'
+          import glob
+          import xml.etree.ElementTree as ET
+
+          def esc(text):
+              return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+          count = 0
+          for path in glob.glob("app/build/reports/lint-results-debug.xml"):
+              for issue in ET.parse(path).getroot().iter("issue"):
+                  loc = issue.find("location")
+                  where = f"{loc.get('file')}:{loc.get('line')}" if loc is not None else "?"
+                  msg = (issue.get("message") or "")[:400]
+                  sev = issue.get("severity") or "?"
+                  print(f"::error title=LINT-{issue.get('id')}::{esc(f'[{sev}] ' + where + ' ' + msg)}")
+                  count += 1
+          lines = open("gradle-diag.log", errors="ignore").read().splitlines()
+          errors = [l for l in lines if l.startswith("e: ")]
+          for line in errors[:40]:
+              print(f"::error title=COMPILE::{esc(line[:900])}")
+          print(f"diag summary: lint issues={count}, kotlin errors={len(errors)}")
+          if count == 0 and not errors:
+              for line in lines[-40:]:
+                  print(f"::error title=GRADLE::{esc(line[:900])}")
+          PY
