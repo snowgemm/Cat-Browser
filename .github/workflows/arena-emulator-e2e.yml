@@ -162,12 +162,15 @@ jobs:
       - name: Replicate CI lint step
         run: |
           git status --porcelain > git-status.txt || true
+          ls app/build/reports/ > reports-list.txt 2>/dev/null || true
           set +e
           ./gradlew --no-daemon --stacktrace :app:lintDebug > gradle-diag.log 2>&1
           echo "EXIT=$?" > gradle-exit.txt
+          ls app/build/reports/ > reports-list2.txt 2>/dev/null || true
           set -e
           python3 -u - <<'PY'
           import glob
+          import os
           import traceback
           import xml.etree.ElementTree as ET
 
@@ -178,43 +181,23 @@ jobs:
               print(f"::error title={title}::{esc(text[:1000])}", flush=True)
 
           try:
-              lines = open("gradle-diag.log", errors="ignore").read().splitlines()
+              paths = sorted(glob.glob("app/build/reports/lint-results-*.xml"))
+              errors = []
+              counts = {}
+              for path in paths:
+                  sev_counts = {}
+                  for issue in ET.parse(path).getroot().iter("issue"):
+                      sev = issue.get("severity") or "?"
+                      sev_counts[sev] = sev_counts.get(sev, 0) + 1
+                      if sev == "Error":
+                          loc = issue.find("location")
+                          where = f"{loc.get('file')}:{loc.get('line')}" if loc is not None else "?"
+                          errors.append(f"{os.path.basename(path)} {issue.get('id')} {where} {(issue.get('message') or '')[:220]}")
+                  counts[os.path.basename(path)] = sev_counts
+              emit("DIAG-REPORTS", str(counts)[:900])
+              for err in errors[:7]:
+                  emit("LINTERROR", err)
+              emit("DIAG-ERRCOUNT", f"errors={len(errors)}")
           except Exception:
-              lines = []
-              emit("DIAG-NOLOG", traceback.format_exc())
-          emit("DIAG-EXIT", open("gradle-exit.txt", errors="ignore").read().strip() if lines else "no-log")
-          try:
-              status = open("git-status.txt", errors="ignore").read()
-          except Exception:
-              status = ""
-          emit("DIAG-GITSTATUS", status[:1200] if status.strip() else "(clean)")
-          emit("DIAG-SUMMARY", f"log lines={len(lines)}")
-          for i, line in enumerate(lines):
-              if "What went wrong" in line:
-                  emit("WENTWRONG", "\n".join(lines[i:i + 14]))
-                  break
-          shown = 0
-          for line in lines:
-              if (
-                  line.startswith("e: ")
-                  or "Lint found" in line
-                  or "Execution failed" in line
-                  or "Caused by:" in line
-                  or "OutOfMemoryError" in line
-                  or line.startswith("* Exception")
-              ) and shown < 12:
-                  emit("GRADLE", line)
-                  shown += 1
-          for line in lines[-18:]:
-              emit("TAIL", line)
-          count = 0
-          for path in glob.glob("app/build/reports/lint-results-debug.xml"):
-              for issue in ET.parse(path).getroot().iter("issue"):
-                  loc = issue.find("location")
-                  where = f"{loc.get('file')}:{loc.get('line')}" if loc is not None else "?"
-                  msg = (issue.get("message") or "")[:300]
-                  sev = issue.get("severity") or "?"
-                  emit(f"LINT-{issue.get('id')}", f"[{sev}] {where} {msg}")
-                  count += 1
-          emit("DIAG-LINTCOUNT", str(count))
+              emit("DIAG-CRASH", traceback.format_exc())
           PY
