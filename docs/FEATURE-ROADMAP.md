@@ -57,11 +57,11 @@ This is an implementation-status audit of the Android app, not a promise that ev
 
 | Feature | Current status | Acceptance requirements |
 |---|---|---|
-| Reader mode | Missing | Readability extraction, font/spacing controls and a clear exit action. |
-| Translation | Missing | User-triggered translation with language selection and a clear privacy/data notice. |
+| Reader mode | Implemented; emulator scenario in CI, physical-device validation pending | On-device readability extraction through GeckoView page extraction, shown in a full-screen view with adjustable font size and line spacing (persisted locally), selectable text and a clear exit action. Only offered when GeckoView judges the page readerable; extracted text stays in memory and is never persisted. |
+| Translation | Implemented in CI builds; device validation pending | User-triggered, on-device translation through Firefox Translations with source/target language selection. The confirm action shows the exact language-data download size before anything is fetched, the sheet carries a privacy notice (translation runs locally; language data comes from Mozilla after confirmation), and translated pages offer to restore the original. No automated emulator scenario exists yet because model downloads need Mozilla service access. |
 | Media and picture-in-picture | Partial | Android media notification/lock-screen controls, audio focus and playback actions are integrated. GeckoView 160 experimental PiP is integrated but still needs physical-device/vendor validation. |
 | Page actions | Partial; print/PDF/share/copy/open externally implemented | Save a page as PDF through SAF, print through Android PrintManager, share the current HTTP(S) URL through Android Sharesheet, copy it to the clipboard, or choose another installed app to open it. QR remains future work; physical-device validation is pending. |
-| Per-site privacy controls | Missing | Tracking protection controls, site data inspection and a visible explanation of protection limits. |
+| Per-site privacy controls | Implemented; emulator-verified in CI, physical-device validation pending | Site-info sheet with connection state, a per-site tracking-protection toggle, stored site-permission inspection/reset, and confirmed clearing of the host's cookies, DOM storage and caches, with the limits of protection explained in place. |
 
 ## Release rule
 

@@ -33,6 +33,8 @@ Cat Browser is an independent Android browser application. Cat owns the browser 
 - Native Compose browser interface and a Cat New Tab dashboard.
 - Up to 20 regular and private tabs, persistent groups for regular tabs, tab search, tab previews, drag reordering and recently closed regular tabs.
 - Address and search input, local suggestions, adjacent-tab gestures, page loading feedback and find-in-page.
+- Reader mode: on-device article extraction in a full-screen view with adjustable font size and line spacing. The menu entry appears only on pages GeckoView judges readerable, and the extracted text is never stored.
+- On-device page translation (Firefox Translations): choose source and target languages, review the language-data download size before confirming anything is fetched, and restore the original page at any time. Translation runs locally; only language data is downloaded from Mozilla, after your confirmation.
 - Local bookmarks with editable titles, per-entry deletion, newest/name sorting, duplicate URL cleanup, user-created folders and bookmark moves, plus versioned JSON import/export through Android's system file picker. Imports merge with existing data and keep existing entries when URLs match.
 - Long-press context menus for HTTP(S) links and image/video/audio targets: open in a new tab with the source privacy mode and group, or copy the validated address.
 - HTTP(S) links can be opened from other Android applications.
@@ -45,6 +47,7 @@ Cat Browser is an independent Android browser application. Cat owns the browser 
 - Separate regular and private GeckoSession configurations.
 - Private tabs are excluded from persisted tab records, browsing history, bookmarks and persistent download history.
 - GeckoView Tracking Protection controls and local aggregate privacy statistics.
+- Per-site privacy sheet: connection state, a per-site Tracking Protection toggle, stored site permissions with reset, and confirmed clearing of the site's cookies and storage.
 - Website content/media permission prompts bridged to Android runtime permissions.
 - Inactive Gecko sessions are marked inactive; tab previews are transient and released under Android memory pressure.
 

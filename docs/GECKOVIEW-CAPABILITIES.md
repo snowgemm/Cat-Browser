@@ -25,15 +25,16 @@ This document separates APIs provided by GeckoView from complete browser feature
 | Media playback controls | `GeckoSession.MediaSession.Delegate`, Android `MediaSession`, `AudioManager` | GeckoView playback state is bridged to Android media controls, a foreground media-playback service, notification/lock-screen actions, metadata, seeking and audio focus. Private-tab page identity is masked. Physical-device/OEM validation remains required. |
 | Picture-in-picture | `PictureInPictureController.SessionPictureInPicture.Delegate`, `GeckoSessionSettings.Builder.pictureInPictureToken`, `CompositorController.onPipModeChanged` | Experimental GeckoView 160 placement-token flow; a dedicated, non-exported Activity hosts the cloned session while the original tab remains intact. Physical-device/vendor validation is still required. |
 | Context menus | `ContentDelegate.onContextMenu`, `ContentDelegate.ContextElement`, `GeckoSession.Loader.referrer` | Long-press menu for HTTP(S) links, images and media; opens in a new tab with source privacy mode and referrer session preserved, or copies the validated URL. Unsupported schemes are omitted. |
+| Reader mode | `PageExtractionController`, `GeckoSession.getSessionPageExtractor()` | On-device article extraction shown in a full-screen reader view with adjustable font size and line spacing. Offered only when GeckoView judges the page readerable; extracted text stays in memory and is never persisted or shared. |
+| Page translation | `TranslationsController.RuntimeTranslation`, `GeckoSession.getSessionTranslation()`, translations session delegate | User-triggered from the browser menu with source/target language selection. The exact language-data download size and a privacy notice are shown before any download is confirmed; translation itself runs on-device, and the original page can be restored. |
 
 ## Available, not yet integrated
 
 | Capability | Relevant GeckoView API | Why it is deferred |
 |---|---|---|
 | Full tab/session restoration | `ProgressDelegate.onSessionStateChange`, `SessionState`, `restoreState()` | Session snapshots can include history, scroll, zoom and form data. Persisting them requires encrypted storage, schema/version handling, corruption recovery and explicit privacy controls. Private-tab state must never be persisted. Cat Browser remains URL-level restore for now. |
-| Page translation | `GeckoSession.getSessionTranslation()`, runtime translation/model management | Requires language selection, model-size/download consent, progress/error handling, storage management and a clear network/data notice. It should not silently download large language models. |
 | WebExtension native messaging | WebExtension native-messaging delegates and extension messaging APIs | A host bridge must be allowlisted, capability-scoped and permission-gated. Arbitrary native commands must not be exposed to content scripts. |
-| Accessibility/page extraction | Accessibility-tree and page-extraction APIs | Needs a concrete user-facing feature, bounded data flow and a privacy review before page content is exposed to other app components. |
+| Accessibility tree | Accessibility-tree APIs | Needs a concrete user-facing feature, bounded data flow and a privacy review before page content is exposed to other app components. Page extraction is integrated for reader mode (see above). |
 | Text selection customization | `SelectionActionDelegate` | GeckoView's native text-selection behavior is left unchanged; a custom action toolbar needs separate UX and clipboard-permission design. |
 | Scroll/zoom controls | `PanZoomController`, `ScrollDelegate` and session settings | Could support per-site zoom and browser toolbar controls, but needs UX decisions and device testing before adding controls. |
 
