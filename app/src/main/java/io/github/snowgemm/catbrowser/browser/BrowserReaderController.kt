@@ -1,5 +1,6 @@
 package io.github.snowgemm.catbrowser.browser
 
+import android.annotation.SuppressLint
 import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -69,7 +70,14 @@ internal class BrowserReaderController(
         preferences.edit().putFloat(KEY_LINE_SPACING, lineSpacing).apply()
     }
 
-    /** The article text, or null when the page has no readable article. */
+    /**
+     * The article text, or null when the page has no readable article.
+     *
+     * The suppression is for a lint false positive: its opt-in detector does not honor
+     * `@OptIn(markerClass = ...)` for usages in this function, even though the compiler
+     * accepts the class-level opt-in above.
+     */
+    @SuppressLint("UnsafeOptInUsageError")
     @OptIn(ExperimentalGeckoViewApi::class)
     private fun extract(session: GeckoSession): GeckoResult<String> {
         val extractor = session.sessionPageExtractor
