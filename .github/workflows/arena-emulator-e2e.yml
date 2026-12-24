@@ -141,9 +141,8 @@ jobs:
 
       - name: Surface lint and compile errors
         run: |
-          ./gradlew --no-daemon :app:lintDebug :app:compileDebugKotlin > gradle-diag.log 2>&1
-          echo "gradle exit=$?"
-          python3 - <<'PY'
+          ./gradlew --no-daemon :app:lintDebug :app:compileDebugKotlin > gradle-diag.log 2>&1 || true
+          python3 -u - <<'PY'
           import glob
           import xml.etree.ElementTree as ET
 
