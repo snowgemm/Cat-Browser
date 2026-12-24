@@ -1127,6 +1127,12 @@ class BrowserController(
         }
 
         tab.error = null
+        if (tab.showsLoadError) {
+            // Reloading the custom error page redraws it instead of retrying the failed
+            // load, so navigate to the failed address again.
+            navigateToUrl(tab.url, tab.url)
+            return
+        }
         if (session == null || !session.isOpen) {
             destroySession(tab)
             ensureSession(tab, loadCurrentUrl = true)

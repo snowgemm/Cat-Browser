@@ -61,6 +61,36 @@ class BrowserLoadErrorPolicyTest {
         assertTrue(html.contains("https://example.com/?q=&lt;script&gt;&quot;&amp;&#39;"))
         assertFalse(html.contains("<script>"))
         assertTrue(html.contains("Máy chủ từ chối kết nối."))
+        assertTrue(html.contains("location.href='https://example.com/?q="))
+        assertTrue(html.contains("\\x3cscript\\x3e"))
+        assertFalse(html.contains("location.reload()"))
+    }
+
+    @Test
+    fun errorPageRetryNavigatesToFailedUrl() {
+        val html =
+            decode(
+                BrowserLoadErrorPolicy.errorPageUri(
+                    WebRequestError.ERROR_CATEGORY_NETWORK,
+                    WebRequestError.ERROR_CONNECTION_REFUSED,
+                    "http://10.0.2.2:8001/retry.html",
+                ),
+            )
+
+        assertTrue(html.contains("location.href='http://10.0.2.2:8001/retry.html'"))
+    }
+
+    @Test
+    fun errorPageRetryReloadsWhenFailedUrlIsMissing() {
+        val html =
+            decode(
+                BrowserLoadErrorPolicy.errorPageUri(
+                    WebRequestError.ERROR_CATEGORY_NETWORK,
+                    WebRequestError.ERROR_CONNECTION_REFUSED,
+                    null,
+                ),
+            )
+
         assertTrue(html.contains("location.reload()"))
     }
 }

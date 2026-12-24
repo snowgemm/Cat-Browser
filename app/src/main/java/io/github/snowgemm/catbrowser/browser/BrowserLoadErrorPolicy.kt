@@ -5,7 +5,8 @@ import java.util.Base64
 
 /**
  * Localized error page for failed top-level loads. GeckoView shows nothing when the app
- * returns no page, and keeps the failed address when it does, so reload retries it.
+ * returns no page. The retry button navigates to the failed address directly: reloading
+ * this data: document would only redraw the error page, not retry the failed load.
  */
 internal object BrowserLoadErrorPolicy {
     private const val MAX_DISPLAYED_URL_LENGTH = 500
@@ -40,6 +41,13 @@ internal object BrowserLoadErrorPolicy {
         failedUrl: String?,
     ): String {
         val address = escapeHtml(failedUrl.orEmpty().take(MAX_DISPLAYED_URL_LENGTH))
+        val retryTarget = failedUrl?.takeIf { it.isNotBlank() }
+        val retryAction =
+            if (retryTarget == null) {
+                "location.reload()"
+            } else {
+                "location.href='${escapeHtml(escapeJsString(retryTarget))}'"
+            }
         val html =
             """
             <!doctype html>
@@ -60,7 +68,7 @@ internal object BrowserLoadErrorPolicy {
             <h1>Không thể tải trang</h1>
             <p>${message(category, code)}</p>
             <p class="address">$address</p>
-            <button onclick="location.reload()">Thử lại</button>
+            <button onclick="$retryAction">Thử lại</button>
             </body>
             </html>
             """.trimIndent()
@@ -75,4 +83,15 @@ internal object BrowserLoadErrorPolicy {
             .replace(">", "&gt;")
             .replace("\"", "&quot;")
             .replace("'", "&#39;")
+
+    private fun escapeJsString(value: String): String =
+        value
+            .replace("\\", "\\\\")
+            .replace("'", "\\'")
+            .replace("<", "\\x3c")
+            .replace(">", "\\x3e")
+            .replace("\n", "\\n")
+            .replace("\r", "\\r")
+            .replace("\u2028", "\\u2028")
+            .replace("\u2029", "\\u2029")
 }
