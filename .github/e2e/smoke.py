@@ -53,7 +53,7 @@ PAGES = {
     "/external.html": page("<h1>External link</h1><script>fetch('/report?loaded=external')</script>"),
     "/retry.html": page("<h1>Reached after retry</h1><script>fetch('/report?loaded=retry')</script>"),
     "/article.html": page(
-        "<title>Bai viet thu nghiem</title><nav><a href=/a>BOILERPLATE-NAV</a> <a href=/b>Menu</a></nav>"
+        "<title>Bai viet thu nghiem</title><nav><a href=/a>BOILERPLATE-NAV</a> <a href=/b>BOILERPLATE-LINK</a></nav>"
         "<article><h1>Bai viet thu nghiem</h1>"
         + "".join(
             f"<p>Doan van so {n}: Meo la loai vat nuoi quen thuoc, thich nam suoi nang ben cua so, "
@@ -328,7 +328,7 @@ def load_error_scenario():
         server.shutdown()
         server.server_close()
     ok = tapped and reached and not crash_lines()
-    return ok, f"retry_button={tapped} reached={reached}\n{details}"
+    return ok, f"retry_button={tapped} reached={reached} doc={requested('/retry.html')} recent={REQUESTS[-6:]}\n{details}"
 
 
 def site_info_scenario():
