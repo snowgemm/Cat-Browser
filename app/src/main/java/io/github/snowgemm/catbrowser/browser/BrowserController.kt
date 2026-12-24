@@ -156,6 +156,7 @@ class BrowserController(
         }
     internal val siteInfo = BrowserSiteInfoController(storageController, storageHandler, dataHandler)
     internal val reader = BrowserReaderController(preferences)
+    internal val translations = BrowserTranslationController()
     private var privacyStatsRequestVersion = 0
     private var privacyStatsRequestInFlight = false
     private var privacyStatsRefreshQueued = false
@@ -1522,6 +1523,10 @@ class BrowserController(
         activeTab?.takeIf { !it.showsLoadError }?.let(reader::open)
     }
 
+    fun openTranslation() {
+        activeTab?.takeIf { !it.showsLoadError }?.let(translations::open)
+    }
+
     /** Removes this site's cookies and storage but keeps its permissions. */
     fun clearSiteData() {
         val tab = activeTab ?: return
@@ -2440,6 +2445,8 @@ class BrowserController(
             },
         )
 
+        translations.attach(tab, session)
+
         session.progressDelegate =
             object : GeckoSession.ProgressDelegate {
                 override fun onPageStart(
@@ -2453,6 +2460,7 @@ class BrowserController(
                     }
                     // The error page itself is a data: URL and must not clear this.
                     if (!url.startsWith("data:")) tab.showsLoadError = false
+                    tab.pageTranslation = null
                     tab.previewBitmap = null
                     tab.pageSecurity = null
                     tab.isLoading = true
@@ -2543,6 +2551,7 @@ class BrowserController(
         tab.canGoBack = false
         tab.canGoForward = false
         tab.showsLoadError = false
+        tab.pageTranslation = null
         tab.isLoading = false
         tab.progress = 0
         tab.error = message
@@ -2602,6 +2611,7 @@ class BrowserController(
         session.contentDelegate = null
         session.permissionDelegate = null
         session.progressDelegate = null
+        session.translationsSessionDelegate = null
         session.historyDelegate = null
         session.pictureInPictureDelegate = null
         if (session.isOpen) session.close()
@@ -2613,6 +2623,7 @@ class BrowserController(
         tab.canGoBack = false
         tab.canGoForward = false
         tab.showsLoadError = false
+        tab.pageTranslation = null
     }
 
     private fun createHistoryDelegate(

@@ -56,6 +56,9 @@ class BrowserTab internal constructor(
     /** True while the page is GeckoView's error page, which must not be recorded in history. */
     internal var showsLoadError = false
 
+    /** What GeckoView's translation engine reports about the current page. */
+    internal var pageTranslation by mutableStateOf<PageTranslation?>(null)
+
     /** GeckoView's tracking-protection permission for the current page. */
     internal var trackingPermission: GeckoSession.PermissionDelegate.ContentPermission? = null
 }
