@@ -70,6 +70,7 @@ internal class BrowserReaderController(
     }
 
     /** The article text, or null when the page has no readable article. */
+    @OptIn(ExperimentalGeckoViewApi::class)
     private fun extract(session: GeckoSession): GeckoResult<String> {
         val extractor = session.sessionPageExtractor
         return extractor.pageMetadata.then { metadata: PageExtractionController.PageMetadata? ->
