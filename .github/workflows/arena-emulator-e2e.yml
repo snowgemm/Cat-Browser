@@ -120,6 +120,26 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up Node.js for AI gateway checks
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+
+      - name: Check AI gateway JavaScript
+        run: npm run check --prefix ai-gateway
+
+      - name: Test AI gateway request handling
+        run: npm test --prefix ai-gateway
+
+      - name: Test APK ABI validation
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+
+      - name: Enforce architecture guardrails
+        run: python3 scripts/verify_architecture.py
+
+      - name: Run Agent Evaluation Suite
+        run: python3 scripts/run_agent_evals.py --suite evals/agent-evals.json --output build/agent-evals/report.json
+
       - name: Set up JDK
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
@@ -139,9 +159,13 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
 
-      - name: Surface lint and compile errors
+      - name: Replicate CI lint step
         run: |
-          ./gradlew --no-daemon :app:lintDebug :app:compileDebugKotlin > gradle-diag.log 2>&1 || true
+          git status --porcelain > git-status.txt || true
+          set +e
+          ./gradlew --no-daemon --stacktrace :app:lintDebug > gradle-diag.log 2>&1
+          echo "EXIT=$?" > gradle-exit.txt
+          set -e
           python3 -u - <<'PY'
           import glob
           import xml.etree.ElementTree as ET
@@ -149,6 +173,15 @@ jobs:
           def esc(text):
               return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
 
+          try:
+              print("::error title=DIAG-EXIT::" + esc(open("gradle-exit.txt").read().strip()))
+          except FileNotFoundError:
+              print("::error title=DIAG-EXIT::missing")
+          try:
+              status = open("git-status.txt", errors="ignore").read()
+          except FileNotFoundError:
+              status = ""
+          print(f"::error title=DIAG-GITSTATUS::{esc(status[:1500] if status.strip() else '(clean)')}")
           count = 0
           for path in glob.glob("app/build/reports/lint-results-debug.xml"):
               for issue in ET.parse(path).getroot().iter("issue"):
@@ -159,11 +192,18 @@ jobs:
                   print(f"::error title=LINT-{issue.get('id')}::{esc(f'[{sev}] ' + where + ' ' + msg)}")
                   count += 1
           lines = open("gradle-diag.log", errors="ignore").read().splitlines()
-          errors = [l for l in lines if l.startswith("e: ")]
-          for line in errors[:40]:
-              print(f"::error title=COMPILE::{esc(line[:900])}")
-          print(f"diag summary: lint issues={count}, kotlin errors={len(errors)}")
-          if count == 0 and not errors:
-              for line in lines[-40:]:
-                  print(f"::error title=GRADLE::{esc(line[:900])}")
+          print(f"::error title=DIAG-SUMMARY::lint issues={count}, log lines={len(lines)}")
+          interesting = [
+              l for l in lines
+              if l.startswith("e: ")
+              or "FAILURE:" in l
+              or "Lint found" in l
+              or "Execution failed" in l
+              or "OutOfMemory" in l
+              or "What went wrong" in l
+          ]
+          for line in interesting[:30]:
+              print(f"::error title=GRADLE::{esc(line[:900])}")
+          for line in lines[-35:]:
+              print(f"::error title=TAIL::{esc(line[:900])}")
           PY
